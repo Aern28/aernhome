@@ -1,6 +1,6 @@
 """
 tcg_selector_canary.py — nightly "selector canary" for the tcgsales-automation
-pipeline (TCGplayer + LetterTrackPro + PirateShip + TCGCSV). Probes the sites
+pipeline (TCGplayer + PirateShip + TCGCSV; LetterTrackPro retired 12/05/2026). Probes the sites
 that pipeline depends on and flags markup/selector drift BEFORE the
 unattended run hits it mid-sale.
 
@@ -45,15 +45,7 @@ TCGplayer seller portal (tcgplayer_automator.py):
     canary will NOT catch it directly; it would need a designated always-safe
     test order id (env-provided) to close that gap — noted as a follow-up.
 
-LetterTrackPro (lettertrack_automator.py):
-  - line 19: `LETTERTRACK_URL = "https://www.lettertrackpro.com/"`
-  - line 71: `input[name="Username"]`
-  - line 72: `input[name="Password"]`
-  - line 73: `input[value="Login"]`
-  Confirmed live 2026-07-05 via plain `requests.get`: it's a classic .asp-era
-  server-rendered page (no auth needed to see the login form), so a raw HTML
-  regex match on these three attributes is a faithful, credential-free proxy
-  for "the login form still renders the fields main.py's login() fills."
+LetterTrackPro: RETIRED 12/05/2026 (Aern) - probe removed with the lane.
 
 PirateShip (pirateship_automator.py):
   - line 39: `PIRATESHIP_URL = "https://ship.pirateship.com/ship/single"`
@@ -116,7 +108,6 @@ CDP_HARD_TIMEOUT_S = 60  # wall-clock budget per CDP-based probe, incl. its 1 re
 
 TCGPLAYER_ORDERS_URL = "https://sellerportal.tcgplayer.com/orders"
 PIRATESHIP_SHIP_URL = "https://ship.pirateship.com/ship/single"  # pirateship_automator.py:39
-LETTERTRACK_URL = "https://www.lettertrackpro.com/"  # lettertrack_automator.py:19
 TCGCSV_URL = "https://tcgcsv.com/tcgplayer/categories"  # fetch_tcgcsv.py:27,58
 TCGCSV_HEADERS = {  # fetch_tcgcsv.py:48-52 — TCGCSV requires browser-like headers
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -139,28 +130,6 @@ def _run_check(check_id, label, fn):
     except Exception as e:
         status, detail = "unknown", f"probe crashed: {e}"[:300]
     return {"id": check_id, "label": label, "status": status, "detail": detail}
-
-
-# ── LetterTrackPro (plain HTTP, no auth) ────────────────────────────────────
-def probe_lettertrack():
-    try:
-        resp = requests.get(LETTERTRACK_URL, timeout=HTTP_TIMEOUT_S)
-    except requests.RequestException as e:
-        return ("down", f"request failed: {e}"[:200])
-
-    if resp.status_code != 200:
-        return ("down", f"HTTP {resp.status_code}")
-
-    html = resp.text
-    selectors = {
-        'input[name="Username"]': r'name=["\']Username["\']',
-        'input[name="Password"]': r'name=["\']Password["\']',
-        'input[value="Login"]': r'value=["\']Login["\']',
-    }
-    missing = [sel for sel, pat in selectors.items() if not re.search(pat, html, re.I)]
-    if missing:
-        return ("down", "login form selector(s) missing: " + ", ".join(missing))
-    return ("up", "login form fields present (Username/Password/Login)")
 
 
 # ── TCGCSV (plain HTTP, no auth) ────────────────────────────────────────────
@@ -367,7 +336,6 @@ def atomic_write_json(path, payload):
 
 def main():
     checks = [
-        _run_check("lettertrack_login", "LetterTrackPro Login Page", probe_lettertrack),
         _run_check("tcgcsv_categories", "TCGCSV Categories Endpoint", probe_tcgcsv),
     ]
 
