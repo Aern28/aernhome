@@ -1139,7 +1139,15 @@ def x_feed_xml():
 
 @app.route("/api/feed", methods=["POST"])
 def api_feed_add():
-    body = request.get_json(force=True, silent=True) or {}
+    # Tailscale-only like every other Nexus write, and JSON-only: a cross-site
+    # text/plain form post (no CORS preflight) from any page in a tailnet browser
+    # used to land here via force=True (Trainer review 12/07, fleet-connector).
+    # Only caller, Trainer x_capture.py, sends application/json.
+    if not _is_nexus_allowed():
+        abort(404)
+    if not request.is_json:
+        return jsonify({"ok": False, "error": "Content-Type must be application/json"}), 415
+    body = request.get_json(silent=True) or {}
     items = body.get("items") or []
     if not isinstance(items, list):
         return jsonify({"ok": False, "error": "items must be a list"}), 400
