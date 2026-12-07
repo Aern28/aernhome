@@ -65,7 +65,7 @@ DIGEST_HOUR = 7  # 07:00 America/Chicago daily status line
 # outages that need action plus ONE daily status line. Every other transition is
 # board-only (recent_alerts, /nexus/fleet). A push-list check pushes once per
 # episode, after it has been not-up for PUSH_SUSTAIN_S; no RECOVERED pushes.
-PUSH_CHECKS = {"relay_alive", "tcg_autoprocess", "chrome_cdp", "containers", "tailscale", "lan_profile"}
+PUSH_CHECKS = {"relay_alive", "relay_auth", "tcg_autoprocess", "chrome_cdp", "containers", "tailscale", "lan_profile"}
 PUSH_SUSTAIN_S = 30 * 60
 QUEUE_PATH = os.path.join(DATA_DIR, "queue.json")
 CENTRAL_TZ = ZoneInfo("America/Chicago")
@@ -77,6 +77,7 @@ SIGNAL_ALERT_TO = os.environ.get("SIGNAL_ALERT_TO", "")
 # id -> (label, group). Groups surfaced on the board: aernbot | tcg | infra | host
 CHECK_META = {
     "relay_alive": ("Aernbot Relay", "aernbot"),
+    "relay_auth": ("Aernbot Claude login", "aernbot"),
     "signal_cli": ("Signal CLI", "aernbot"),
     "scan_runner": ("Aernbot scan-runner", "aernbot"),
     "containers": ("Containers", "infra"),
@@ -131,6 +132,45 @@ def check_relay_alive():
     if age < 300:
         return ("warn", f"heartbeat {int(age)}s ago")
     return ("down", f"heartbeat {int(age)}s ago")
+
+
+WORKSPACE_AUTH_PATH = "/workspace/.relay-auth.json"
+RELAY_AUTH_WARN_DAYS = 7
+RELAY_RELOGIN = "re-login the relay (/login)"  # push detail is cut at 120 chars; full steps in the Todoist reminder + ref
+
+
+def check_relay_auth(path=WORKSPACE_AUTH_PATH, now=None):
+    """Relay's Claude CLI login (relay relay_auth.py writes the file on every call).
+
+    12/02-12/07 the login was expired for five days while relay_alive stayed green:
+    the bot process was up, every Claude call failed. down = the last call failed
+    on auth, or the refresh token has expired; warn = it expires within 7 days.
+    Both are on PUSH_CHECKS, so Signal hears about it once per episode.
+    """
+    now = now or dt.datetime.now(dt.timezone.utc)
+    try:
+        with open(path, encoding="utf-8") as f:
+            st = json.load(f)
+    except FileNotFoundError:
+        # Before the relay rebuild that writes it, or before its first call. Not an
+        # outage, and an "unknown" here would push to the phone after 30 min.
+        return ("up", "no login status yet (relay writes it on its next Claude call)")
+    except Exception as e:
+        return ("unknown", f"status unreadable: {type(e).__name__}")
+    if not st.get("ok"):
+        return ("down", f"login FAILING since {str(st.get('since'))[:16]}Z - {RELAY_RELOGIN}")
+    exp = st.get("refresh_expires_at")
+    if not exp:
+        return ("up", "login ok (expiry unknown)")
+    try:
+        days = (dt.datetime.fromisoformat(exp) - now).total_seconds() / 86400
+    except (ValueError, TypeError):
+        return ("up", "login ok (expiry unparseable)")
+    if days < 0:
+        return ("down", f"login EXPIRED {exp[:10]} - {RELAY_RELOGIN}")
+    if days <= RELAY_AUTH_WARN_DAYS:
+        return ("warn", f"login expires {exp[:10]} ({days:.0f}d) - {RELAY_RELOGIN}")
+    return ("up", f"login ok, expires {exp[:10]} ({days:.0f}d)")
 
 
 # Containers deliberately stopped by Aern - NOT failures.  leaves a
@@ -634,6 +674,7 @@ def check_nexus_pages():
 
 SIMPLE_CHECKS = {
     "relay_alive": check_relay_alive,
+    "relay_auth": check_relay_auth,
     "containers": check_containers,
     "signal_cli": check_signal_cli,
     "scan_runner": check_scan_runner,
