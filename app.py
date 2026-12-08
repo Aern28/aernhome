@@ -1801,7 +1801,7 @@ def nexus_feed_aernbot():
     if not _is_nexus_allowed():
         abort(404)
     return render_template("nexus_notebook.html", sections=NEXUS_SECTIONS, active="/nexus/brief",
-                           nb=notebook_page.view())
+                           nb=notebook_page.view(), beats=BRIEF_BEAT_META, read_on="notebook")
 
 
 @app.route("/nexus/feed/<source>")
@@ -1844,13 +1844,44 @@ def nexus_brief():
                                cards=cards, retired=retired)
     if beat not in BRIEF_BEAT_META:
         beat = ""
+    digests = _digest_strip() if not beat else []
     items = ns_writes.list_brief(beat=beat or None, limit=60)
     for it in items:
         it["html"] = nexus_md.render_markdown(it.get("body") or "")
         it["icon"], it["label"] = BRIEF_BEAT_META.get(it.get("beat"), ("📰", it.get("beat") or "brief"))
     unread = sum(1 for it in items if not it.get("read_at"))
     return render_template("nexus_brief.html", sections=NEXUS_SECTIONS, active="/nexus/brief",
-                           items=items, beat=beat, beats=BRIEF_BEAT_META, unread=unread)
+                           items=items, beat=beat, beats=BRIEF_BEAT_META, unread=unread,
+                           digests=digests)
+
+
+def _digest_strip(days=8):
+    """Newest raw digest per source from the last `days` days, newest first, for the
+    'New this week' strip on the Brief's All view (12/08). Brief entries are already the
+    page body; x-feed is a firehose and stays on Sources. The Notebook is a live pull."""
+    cutoff = (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%d")
+    rows = []
+    for src, entries in ns_writes.feed_sources(per_source=1).items():
+        if src.startswith("brief-") or src == "aernbot" or not entries:
+            continue
+        rows.append((src, entries[0], f"/nexus/feed/{src}"))
+    nb = xfeed.notebook_entries(1)
+    if nb:
+        rows.append(("aernbot", nb[0], "/nexus/feed/aernbot"))
+    out = []
+    for src, e, href in rows:
+        ts = str(e.get("created_at") or "")
+        if ts[:10] < cutoff:
+            continue
+        meta = _feed_meta(src)
+        try:
+            when = datetime.strptime(ts[:10], "%Y-%m-%d").strftime("%b %d")
+        except ValueError:
+            when = ts[:10]
+        out.append({"href": href, "icon": meta["icon"], "label": meta["label"],
+                    "title": e.get("title") or meta["label"], "when": when, "ts": ts})
+    out.sort(key=lambda d: d["ts"], reverse=True)
+    return out
 
 
 @app.route("/api/nexus/brief")

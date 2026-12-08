@@ -109,8 +109,8 @@ class StatusAndTabs(unittest.TestCase):
 
     def test_tabs(self):
         cases = {"/nexus": "today", "/nexus/": "today", "/nexus/aern": "today", "/nexus/signals": "tcg",
-                 "/nexus/books": "media", "/nexus/house": "house", "/nexus/feed/aernbot": "aernbot",
-                 "/nexus/feed/x-feed": None, "/nexus/tcg": "tcg", "/nexus/tcgx": None, "/nexus/more": None}
+                 "/nexus/books": "media", "/nexus/house": "house", "/nexus/feed/aernbot": "read",
+                 "/nexus/feed/x-feed": "read", "/nexus/brief": "read", "/nexus/feedx": None, "/nexus/tcg": "tcg", "/nexus/tcgx": None, "/nexus/more": None}
         for path, tab in cases.items():
             self.assertEqual(npl.tab_for(path), tab, path)
 

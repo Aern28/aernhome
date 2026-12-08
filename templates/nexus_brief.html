@@ -12,10 +12,6 @@
 .br-head { display:flex; align-items:baseline; justify-content:space-between; gap:12px; flex-wrap:wrap; padding:0 4px; }
 .br-head h2 { margin:0; font:600 24px/1.2 system-ui,sans-serif; color:var(--nx-fg); }
 .br-head p { margin:0; font-size:13px; color:var(--nx-muted); }
-.br-tabs { display:flex; gap:6px; overflow-x:auto; padding:2px 4px; scrollbar-width:none; }
-.br-tabs a { flex:none; text-decoration:none; background:var(--nx-card); border:1px solid var(--nx-line);
-  border-radius:999px; padding:6px 12px; font:14px system-ui,sans-serif; color:var(--nx-muted); }
-.br-tabs a.on { color:var(--nx-fg); border-color:#5b7fb8; background:#1c2638; }
 .br-entry { position:relative; background:var(--nx-card); border:1px solid var(--nx-line); border-radius:12px;
   padding:14px 18px 12px 22px; overflow:hidden; }
 .br-entry::before { content:""; position:absolute; left:0; top:0; bottom:0; width:4px; background:var(--c); }
@@ -44,6 +40,14 @@
   padding:5px 8px; font:13px system-ui,sans-serif; color:var(--nx-fg); }
 .br-act .st { font-size:12px; color:var(--nx-faint); }
 .br-note { margin:0; padding:0 4px; font-size:13px; color:var(--nx-muted); }
+.br-dig { background:var(--nx-card); border:1px solid var(--nx-line); border-radius:12px; padding:10px 14px; }
+.br-dig h3 { margin:0 0 4px; font:500 12.5px ui-monospace,Menlo,monospace; text-transform:uppercase; letter-spacing:.06em; color:var(--nx-faint); }
+.br-dig a { display:grid; grid-template-columns:auto 1fr auto; gap:4px 10px; align-items:baseline; padding:8px 0;
+  text-decoration:none; color:var(--nx-muted); font-size:14px; border-top:1px solid var(--nx-line); }
+.br-dig a:first-of-type { border-top:0; }
+.br-dig a b { min-width:0; font-weight:500; color:var(--nx-fg); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.br-dig a time { font:12px ui-monospace,Menlo,monospace; color:var(--nx-faint); }
+.br-dig a:hover b { color:#8fb3ef; }
 .br-empty { padding:18px; color:var(--nx-muted); background:var(--nx-card); border:1px dashed var(--nx-line); border-radius:12px; }
 </style>
 
@@ -52,13 +56,18 @@
     <h2>🗞️ Brief</h2>
     <p>{{ unread }} unread · edited from the watchers; urgent things still go to Signal</p>
   </div>
-  <nav class="br-tabs" aria-label="Beats">
-    <a href="/nexus/brief" class="{{ 'on' if not beat }}">All</a>
-    {% for slug, m in beats.items() %}
-    <a href="/nexus/brief?beat={{ slug }}" class="{{ 'on' if beat == slug }}">{{ m[0] }} {{ m[1] }}</a>
+  {% set read_on = beat %}{% include "_read_tabs.html" %}
+
+  {% if not beat and digests %}
+  {# 12/08: the newest raw digest per source (last 8 days), so a weekly report like the
+     respiratory digest is one tap from the Read tab instead of three. #}
+  <section class="br-dig" aria-label="New digests">
+    <h3>New this week</h3>
+    {% for d in digests %}
+    <a href="{{ d.href }}"><span>{{ d.icon }} {{ d.label }}</span><b>{{ d.title }}</b><time>{{ d.when }}</time></a>
     {% endfor %}
-    <a href="/nexus/brief?beat=sources" class="{{ 'on' if beat == 'sources' }}">📡 Sources</a>
-  </nav>
+  </section>
+  {% endif %}
 
   {% if beat == 'sources' %}
   <p class="br-note">The raw digests the editors read from. Nothing here is filtered; the beats above are.</p>

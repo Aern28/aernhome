@@ -35,7 +35,12 @@ class BriefTest(unittest.TestCase):
         html = page.get_data(as_text=True)
         self.assertIn("Hiyori ran", html)
         self.assertIn("<strong>EB01-013</strong>", html)
-        self.assertNotIn(">digest<", html)  # non-brief feed items stay off the page
+        # 12/08: a raw digest shows only as a link in the "New this week" strip, never as
+        # a markable brief entry
+        self.assertIn('href="/nexus/feed/optcg"', html)
+        self.assertEqual(html.count('class="br-entry'), 1)
+        beat_html = self.c.get("/nexus/brief?beat=market").get_data(as_text=True)
+        self.assertNotIn('href="/nexus/feed/optcg"', beat_html)  # strip is on All only
 
         items = self.c.get("/api/nexus/brief?unread=1").get_json()["items"]
         self.assertEqual([i["id"] for i in items], [fid])
@@ -68,6 +73,28 @@ class BriefTest(unittest.TestCase):
         self.assertIn("Raw digest line", html)
         self.assertNotIn("Edited line", html)  # brief entries stay on the beat tabs
         self.assertNotIn('href="/nexus/feed"', html)  # nav no longer has a separate Feed page
+
+    def test_read_tab_pills(self):
+        # 12/08: one filter row on every Read page, Notebook included
+        for path in ("/nexus/brief", "/nexus/brief?beat=sources", "/nexus/feed/aernbot"):
+            html = self.c.get(path).get_data(as_text=True)
+            self.assertIn('class="rd-tabs"', html, path)
+            self.assertIn('href="/nexus/feed/aernbot"', html, path)
+            self.assertIn('href="/nexus/brief?beat=health"', html, path)
+
+    def test_digest_strip_drops_old(self):
+        import nexus_writes
+        with nexus_app.app.test_request_context():
+            orig = nexus_writes.feed_sources
+            nexus_writes.feed_sources = lambda per_source=1: {
+                "resp": [{"title": "Resp new", "created_at": "2999-01-01 13:00:00"}],
+                "optcg": [{"title": "Old", "created_at": "2001-01-01 00:00:00"}],
+                "brief-market": [{"title": "Edited", "created_at": "2999-01-01 00:00:00"}]}
+            try:
+                rows = [d for d in nexus_app._digest_strip() if d["href"] != "/nexus/feed/aernbot"]
+            finally:
+                nexus_writes.feed_sources = orig
+        self.assertEqual([(d["title"], d["href"]) for d in rows], [("Resp new", "/nexus/feed/resp")])
 
     def test_public_tunnel_refused(self):
         r = self.c.get("/nexus/brief", headers={"CF-Connecting-IP": "1.2.3.4"})

@@ -22,18 +22,19 @@ CENTRAL = ZoneInfo("America/Chicago")
 NEEDS_CAP = 5
 EVENING_HOUR = 18
 
-# Tabs (home redesign, Aern 10/10): Today / TCG / House / Aernbot / Media. Waiting-on-you
+# Tabs (home redesign, Aern 10/10): Today / TCG / House / Read / Media. Read replaced
+# Aernbot 12/08 (Aern: "aernbot should hold all the briefs") - Brief + Notebook + digests. Waiting-on-you
 # on Today replaces the old Aern tab; every other page is linked from the bottom of Today.
 TABS = [
     ("today", "/nexus", "Today"),
     ("tcg", "/nexus/tcg", "TCG"),
     ("house", "/nexus/house", "House"),
-    ("aernbot", "/nexus/feed/aernbot", "Aernbot"),
+    ("read", "/nexus/brief", "Read"),
     ("media", "/nexus/media", "Media"),
 ]
 _TAB_PREFIX = [
     ("/nexus/aern", "today"), ("/nexus/queue", "today"), ("/nexus/seat", "today"),
-    ("/nexus/house", "house"), ("/nexus/feed/aernbot", "aernbot"),
+    ("/nexus/house", "house"), ("/nexus/brief", "read"), ("/nexus/feed", "read"),
     ("/nexus/tcg", "tcg"), ("/nexus/signals", "tcg"), ("/nexus/inventory", "tcg"),
     ("/nexus/wants", "tcg"), ("/nexus/vintage", "tcg"), ("/nexus/theories", "tcg"),
     ("/nexus/media", "media"), ("/nexus/books", "media"), ("/nexus/tv", "media"),

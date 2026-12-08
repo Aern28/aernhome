@@ -1,0 +1,19 @@
+{# Read tab filter row (12/08, Aern: "aernbot should hold all the briefs"). Shared by the Brief
+   and the Notebook so one row of pills reaches every reading surface. Needs `beats`
+   (BRIEF_BEAT_META) and `read_on` ('' | beat slug | 'notebook' | 'sources'). #}
+<style>
+.rd-tabs { display:flex; gap:6px; overflow-x:auto; padding:2px 4px; scrollbar-width:none; }
+.rd-tabs::-webkit-scrollbar { display:none; }
+.rd-tabs a { flex:none; text-decoration:none; background:var(--nx-card); border:1px solid var(--nx-line);
+  border-radius:999px; padding:6px 12px; font:14px system-ui,sans-serif; color:var(--nx-muted); }
+.rd-tabs a:hover { color:var(--nx-fg); }
+.rd-tabs a.on { color:var(--nx-fg); border-color:#5b7fb8; background:#1c2638; }
+</style>
+<nav class="rd-tabs" aria-label="Read">
+  <a href="/nexus/brief" class="{{ 'on' if not read_on }}">All</a>
+  {% for slug, m in beats.items() %}
+  <a href="/nexus/brief?beat={{ slug }}" class="{{ 'on' if read_on == slug }}">{{ m[0] }} {{ m[1] }}</a>
+  {% endfor %}
+  <a href="/nexus/feed/aernbot" class="{{ 'on' if read_on == 'notebook' }}">📓 Notebook</a>
+  <a href="/nexus/brief?beat=sources" class="{{ 'on' if read_on == 'sources' }}">📡 Sources</a>
+</nav>
