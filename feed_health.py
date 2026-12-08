@@ -13,6 +13,7 @@ This module makes "newest item older than the source's cadence allows" loud.
 Timestamps: feed_items.created_at is SQLite CURRENT_TIMESTAMP (UTC); x-feed
 items carry ISO UTC; Notebook headers are Central wall-clock.
 """
+import os
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -24,12 +25,15 @@ CENTRAL = ZoneInfo("America/Chicago")
 # Hours of silence before a source is stale. Roughly 1.5-2x the real cadence:
 # producers that only post on findings (twitter/optcg-video) get slack.
 MAX_SILENCE_H = {
-    "aernbot": 36,        # QID heartbeats, ~2-3 Notebook entries/day
+    # aernbot: since 10/10 the Notebook + threads are written on the bot's self-scheduled
+    # explorer wakes, not the QID heartbeat. Real cadence 12/08: threads most days, Notebook
+    # entries ~weekly, gaps up to 5 days. newest() takes the later of the two.
+    "aernbot": 120,
     # "x-feed" RETIRED 2026-12-08 (Aern): Trainer "X Feed Capture" disabled after the rig
     # lost its X login. Re-add `"x-feed": 24,` when the task is re-enabled.
-    "optcg": 108,         # Ashaman "OPTCG Digest" every 3 days
-    "twitter": 48,        # Tournament Watch q4h, findings-only
-    "optcg-video": 48,    # same producer
+    # "optcg" / "twitter" / "optcg-video" RETIRED 2026-12-08: Ashaman "OPTCG Digest" and
+    # "OPTCG Tournament Watch" were disabled 11/27 and Aern said keep (audit f82ae14f,
+    # ba9eb8f4, 11/28). Re-add "optcg": 108, "twitter": 48, "optcg-video": 48 if re-enabled.
     "resp": 216,          # weekly Sunday digest
 }
 
@@ -45,14 +49,22 @@ def _parse_utc(s):
 def newest(slug):
     """Aware UTC datetime of the source's newest item, or None."""
     if slug == "aernbot":
+        stamps = []
         e = xfeed.notebook_entries(1)
-        if not e:
-            return None
+        if e:
+            try:
+                local = datetime.strptime(e[0]["created_at"], "%Y-%m-%d %H:%M")
+                stamps.append(local.replace(tzinfo=CENTRAL).astimezone(timezone.utc))
+            except ValueError:
+                pass
+        tdir = os.path.join(os.path.dirname(xfeed.NOTEBOOK_PATH), "threads")
         try:
-            local = datetime.strptime(e[0]["created_at"], "%Y-%m-%d %H:%M")
-        except ValueError:
-            return None
-        return local.replace(tzinfo=CENTRAL).astimezone(timezone.utc)
+            mt = [os.path.getmtime(os.path.join(tdir, f)) for f in os.listdir(tdir) if f.endswith(".md")]
+            if mt:
+                stamps.append(datetime.fromtimestamp(max(mt), tz=timezone.utc))
+        except OSError:
+            pass
+        return max(stamps) if stamps else None
     if slug == "x-feed":
         items = xfeed._load()
         return max((xfeed._ts(i) for i in items), default=None)
