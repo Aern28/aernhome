@@ -25,7 +25,8 @@ CENTRAL = ZoneInfo("America/Chicago")
 # producers that only post on findings (twitter/optcg-video) get slack.
 MAX_SILENCE_H = {
     "aernbot": 36,        # QID heartbeats, ~2-3 Notebook entries/day
-    "x-feed": 24,         # Trainer "X Feed Capture" ~3x/day
+    # "x-feed" RETIRED 2026-12-08 (Aern): Trainer "X Feed Capture" disabled after the rig
+    # lost its X login. Re-add `"x-feed": 24,` when the task is re-enabled.
     "optcg": 108,         # Ashaman "OPTCG Digest" every 3 days
     "twitter": 48,        # Tournament Watch q4h, findings-only
     "optcg-video": 48,    # same producer
