@@ -60,6 +60,7 @@ MATT_CODE_MAP = [
 ]
 MATT_FALLBACK = "Service"
 NO_SCHOOL_RE = re.compile(r"\bno school\b", re.I)
+JAINA_SWAP_RE = re.compile(r"\bjaina\s+(drop|pick)\w*\s*:\s*([A-Za-z][A-Za-z ]*)", re.I)
 DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
@@ -347,13 +348,27 @@ def jaina_overrides():
     return out
 
 
-def jaina_for(day_name, no_school, overrides):
+def jaina_day_swaps(summaries):
+    """One-day swaps from all-day events on Matt's calendar titled "Jaina pick: Gal" or
+    "Jaina drop: Gal" (Aern 12/10: the Thursday template said Matt picks up while the
+    Winter CCC ran to 7). Returns {"drop": who, "pick": who} for the slots named."""
+    out = {}
+    for s in summaries:
+        m = JAINA_SWAP_RE.search(s or "")
+        if m:
+            out[m.group(1).lower()] = m.group(2).strip()[:8]
+    return out
+
+
+def jaina_for(day_name, no_school, overrides, swaps=None):
     """Jaina's (drop, pick) for one day: "Home"/"Home" when the day has an all-day
-    "No school" event, else the weekly template. Shared by the board and Nexus home."""
+    "No school" event, else the weekly template with any one-day swaps applied.
+    Shared by the board and Nexus home."""
     if no_school:
         return "Home", "Home"
     j = overrides.get(day_name, {})
-    return j.get("drop", ""), j.get("pick", "")
+    swaps = swaps or {}
+    return swaps.get("drop", j.get("drop", "")), swaps.get("pick", j.get("pick", ""))
 
 
 def calendar_client():
@@ -380,6 +395,11 @@ def main():
     no_school = {w["date"] for w in (ev_local(e) for e in matt_events
                                       if NO_SCHOOL_RE.search(e.get("summary") or ""))
                  if w and w["all_day"]}
+    swaps_by = {}
+    for e in matt_events:
+        w = ev_local(e)
+        if w and w["all_day"]:
+            swaps_by.setdefault(w["date"], []).append(e.get("summary") or "")
 
     days = []
     for i, d in enumerate(dates):
@@ -388,7 +408,7 @@ def main():
         din, lun = dinner.get(dn, ""), lunch.get(dn, "")
         meal = (f"{din} \u00b7 L: {lun}" if din else f"L: {lun}") if lun else din
         notes = " \u00b7 ".join((matt_notes.get(k, []) + gal_notes.get(k, []))[:2])[:60]
-        j_drop, j_pick = jaina_for(dn, k in no_school, jaina)
+        j_drop, j_pick = jaina_for(dn, k in no_school, jaina, jaina_day_swaps(swaps_by.get(k, [])))
         days.append({
             "day": dn,
             "gal_am": g.get("am") or "", "gal_pm": g.get("pm") or "",

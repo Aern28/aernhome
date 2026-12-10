@@ -165,7 +165,8 @@ def jaina_label(schedule, now, overrides):
     allday = [ev.get("summary") or "" for ev in ((schedule or {}).get("today") or {}).get("matt") or []
               if ev.get("allday")]
     no_school = any(fbp.NO_SCHOOL_RE.search(s) for s in allday)
-    drop, pick = fbp.jaina_for(fbp.DAY_NAMES[now.weekday()], no_school, overrides or {})
+    drop, pick = fbp.jaina_for(fbp.DAY_NAMES[now.weekday()], no_school, overrides or {},
+                               fbp.jaina_day_swaps(allday))
     if (not drop and not pick) or (drop == "Home" and pick == "Home"):
         return "Jaina home all day"
     parts = [f"{drop} drops off" if drop else "", f"{pick} picks up" if pick else ""]

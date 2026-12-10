@@ -55,5 +55,25 @@ class GalShifts(unittest.TestCase):
         self.assertEqual(slots("Dentist", "2026-11-04T09:00:00-06:00"), ("Meetings", None))
 
 
+class JainaSwaps(unittest.TestCase):
+    TEMPLATE = {"Thursday": {"drop": "Matt", "pick": "Matt"}}
+
+    def test_pick_swap_overrides_template(self):
+        sw = fb.jaina_day_swaps(["Recycling Pickup", "Jaina pick: Gal"])
+        self.assertEqual(fb.jaina_for("Thursday", False, self.TEMPLATE, sw), ("Matt", "Gal"))
+
+    def test_pickup_spelling_and_drop(self):
+        self.assertEqual(fb.jaina_day_swaps(["jaina pickup: Gal"]), {"pick": "Gal"})
+        self.assertEqual(fb.jaina_day_swaps(["Jaina drop: Nana"]), {"drop": "Nana"})
+
+    def test_no_swap_keeps_template(self):
+        self.assertEqual(fb.jaina_for("Thursday", False, self.TEMPLATE), ("Matt", "Matt"))
+        self.assertEqual(fb.jaina_for("Thursday", False, self.TEMPLATE, fb.jaina_day_swaps(["Recycling Pickup"])),
+                         ("Matt", "Matt"))
+
+    def test_no_school_still_wins(self):
+        self.assertEqual(fb.jaina_for("Thursday", True, self.TEMPLATE, {"pick": "Gal"}), ("Home", "Home"))
+
+
 if __name__ == "__main__":
     unittest.main()
