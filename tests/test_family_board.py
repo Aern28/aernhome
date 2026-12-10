@@ -71,6 +71,26 @@ class JainaSwaps(unittest.TestCase):
         self.assertEqual(fb.jaina_for("Thursday", False, self.TEMPLATE, fb.jaina_day_swaps(["Recycling Pickup"])),
                          ("Matt", "Matt"))
 
+    def test_busy_fallback(self):
+        from datetime import date, datetime
+        d = date(2026, 12, 10)
+        def span(h1, m1, h2, m2, day=d):
+            return (datetime(day.year, day.month, day.day, h1, m1).astimezone(),
+                    datetime(day.year, day.month, day.day, h2, m2).astimezone())
+        ccc = span(16, 0, 18, 0)                  # Winter CCC 4-6 PM
+        clinic = span(12, 30, 17, 0)              # clinic to 5 still makes a 5:45 pickup
+        gal_night = span(22, 0, 23, 59)           # MC Night starts 10 PM
+        P, D = fb.PICK_FREE, fb.DROP_FREE
+        self.assertEqual(fb.resolve_run("Matt", False, d, P, {"Matt": [clinic], "Gal": []}), ("Matt", False))
+        self.assertEqual(fb.resolve_run("Matt", False, d, P, {"Matt": [ccc], "Gal": [gal_night]}), ("Gal", False))
+        self.assertEqual(fb.resolve_run("Matt", False, d, P, {"Matt": [ccc], "Gal": [span(15, 0, 19, 0)]}),
+                         ("NOBODY", True))
+        self.assertEqual(fb.resolve_run("Matt", True, d, P, {"Matt": [ccc], "Gal": [ccc]}), ("Matt", False))
+        # a night shift ending 7 AM blocks the 7:00 drop-off; a 7:15 meeting does not
+        self.assertEqual(fb.resolve_run("Gal", False, d, D, {"Gal": [span(0, 0, 7, 0)], "Matt": [span(7, 15, 8, 0)]}),
+                         ("Matt", False))
+        self.assertEqual(fb.resolve_run("", False, d, P, {"Matt": [ccc], "Gal": [ccc]}), ("", False))
+
     def test_no_school_still_wins(self):
         self.assertEqual(fb.jaina_for("Thursday", True, self.TEMPLATE, {"pick": "Gal"}), ("Home", "Home"))
 

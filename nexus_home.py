@@ -11,6 +11,8 @@ stays invisible unless something is broken.
 """
 import datetime as dt
 import html
+import json
+import os
 import re
 import threading
 import time
@@ -156,8 +158,32 @@ def day_strip(schedule, now, jaina=None):
             "aria": f"Today from 6 am to 10 pm. Now {_short_time(now)}. {aria}."}
 
 
+FAMILY_BOARD_FILE = os.environ.get("FAMILY_BOARD_PATH", "/tcg/family-board.json")
+
+
+def _board_jaina(now):
+    """Today's resolved (drop, pick) from family-board.json, which family_board_push writes
+    q15m with the busy-calendar fallback applied. None if the file is missing or not today's."""
+    try:
+        with open(FAMILY_BOARD_FILE, encoding="utf-8") as f:
+            attrs = json.load(f).get("attributes") or {}
+    except Exception:
+        return None
+    try:
+        import family_board_push as fbp
+        day = fbp.DAY_NAMES[now.weekday()]
+    except Exception:
+        return None
+    if attrs.get("today") != day:
+        return None
+    for d in attrs.get("days") or []:
+        if d.get("day") == day:
+            return d.get("jaina_drop") or "", d.get("jaina_pick") or ""
+    return None
+
+
 def jaina_label(schedule, now, overrides):
-    """Jaina's day from the family-board rule (family_board_push.jaina_for)."""
+    """Jaina's day: the board's resolved row when fresh, else the family-board rule."""
     try:
         import family_board_push as fbp
     except Exception:
@@ -165,8 +191,12 @@ def jaina_label(schedule, now, overrides):
     allday = [ev.get("summary") or "" for ev in ((schedule or {}).get("today") or {}).get("matt") or []
               if ev.get("allday")]
     no_school = any(fbp.NO_SCHOOL_RE.search(s) for s in allday)
-    drop, pick = fbp.jaina_for(fbp.DAY_NAMES[now.weekday()], no_school, overrides or {},
-                               fbp.jaina_day_swaps(allday))
+    resolved = _board_jaina(now)
+    drop, pick = resolved if resolved else fbp.jaina_for(
+        fbp.DAY_NAMES[now.weekday()], no_school, overrides or {}, fbp.jaina_day_swaps(allday))
+    if "NOBODY" in (drop, pick):
+        return "Jaina: NOBODY free for " + " and ".join(
+            s for s, w in (("drop-off", drop), ("pickup", pick)) if w == "NOBODY") + "."
     if (not drop and not pick) or (drop == "Home" and pick == "Home"):
         return "Jaina home all day"
     parts = [f"{drop} drops off" if drop else "", f"{pick} picks up" if pick else ""]

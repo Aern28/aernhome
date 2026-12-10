@@ -17,6 +17,7 @@ Usage: py family_board_push.py [--dry-run]
 import json
 import os
 import re
+import subprocess
 import sys
 import urllib.parse
 import urllib.request
@@ -152,13 +153,6 @@ def fetch_ics(url_file, label, dates, keep=lambda summary: True):
             prop, value = line.split(":", 1)
             ev[prop.split(";", 1)[0]] = (prop, value)
     return out
-
-
-def fetch_work_shifts(dates):
-    """Matt's QGenda shifts from his published Outlook ICS. GEN-prefixed events ONLY:
-    everything else in it is work meetings, and classify_matt turns non-GEN events
-    into NOTES on a family display."""
-    return fetch_ics(WORK_ICS_URL_FILE, "work", dates, lambda s: s.lower().startswith("gen"))
 
 
 def ev_local(ev):
@@ -348,6 +342,82 @@ def jaina_overrides():
     return out
 
 
+# Jaina's school run (Aern 12/10): drop-off 7:00; pickup any time 4:30-5:45. A parent "can't"
+# when a timed event overlaps the window below. Pickup only needs the tail of its window
+# free: clinic to 5:00 still makes a 5:45 pickup, a meeting to 6:00 does not.
+DROP_FREE = ((6, 45), (7, 15))
+PICK_FREE = ((17, 15), (17, 45))
+FLAG_STATE = "C:/tcg-inventory/aernbot/jaina-flags.json"
+FLEET_QUIET = (22, 7)   # same quiet window as jp_listing_alert.py
+
+
+def busy_spans(events):
+    """(start, end) aware datetimes for timed events that block time."""
+    out = []
+    for e in events:
+        s, t = (e.get("start") or {}).get("dateTime"), (e.get("end") or {}).get("dateTime")
+        if not s or not t or e.get("transparency") == "transparent":
+            continue
+        try:
+            out.append((datetime.fromisoformat(s.replace("Z", "+00:00")).astimezone(),
+                        datetime.fromisoformat(t.replace("Z", "+00:00")).astimezone()))
+        except ValueError:
+            pass
+    return out
+
+
+def is_busy(spans, day, window):
+    (h1, m1), (h2, m2) = window
+    lo = datetime(day.year, day.month, day.day, h1, m1).astimezone()
+    hi = datetime(day.year, day.month, day.day, h2, m2).astimezone()
+    return any(s < hi and e > lo for s, e in spans)
+
+
+def resolve_run(who, swapped, day, window, busy):
+    """Final name for one slot. A calendar swap wins; otherwise a booked Matt hands it to
+    Gal and a booked Gal to Matt. Both booked -> ("NOBODY", True) = flag Aern."""
+    if swapped or who not in ("Matt", "Gal"):
+        return who, False
+    if not is_busy(busy[who], day, window):
+        return who, False
+    other = "Gal" if who == "Matt" else "Matt"
+    if not is_busy(busy[other], day, window):
+        return other, False
+    return "NOBODY", True
+
+
+def flag_conflicts(conflicts):
+    """Signal Aern once per (date, slot) where nobody is free. Quiet hours defer the send
+    (unmarked, so the next run retries); a failed send also stays unmarked."""
+    try:
+        with open(FLAG_STATE, encoding="utf-8") as f:
+            sent = set(json.load(f))
+    except Exception:
+        sent = set()
+    new = [c for c in conflicts if f"{c[0]}|{c[1]}" not in sent]
+    h = datetime.now().hour
+    if not new or h >= FLEET_QUIET[0] or h < FLEET_QUIET[1]:
+        return
+    lines = [f"{datetime.fromisoformat(d).strftime('%a %m/%d')} {slot}: Matt and Gal both booked"
+             for d, slot in new]
+    msg = "Jaina: nobody free for\n" + "\n".join(lines) + "\nAdd 'Jaina pick: <who>' (or drop) to your calendar."
+    try:
+        r = subprocess.run(["docker", "exec", "claude-relay", "node", "/workspace/send-signal.js", msg, "--force"],
+                           capture_output=True, text=True, encoding="utf-8", timeout=90)
+        ok = bool(json.loads(r.stdout or "{}").get("success"))  # exit 0 even when blocked
+    except Exception as e:
+        print(f"jaina flag send failed: {type(e).__name__}", file=sys.stderr)
+        return
+    if ok:
+        sent.update(f"{d}|{slot}" for d, slot in new)
+        today = date.today().isoformat()
+        with open(FLAG_STATE, "w", encoding="utf-8") as f:
+            json.dump(sorted(k for k in sent if k[:10] >= today), f)
+        print(f"jaina flag sent: {len(new)}")
+    else:
+        print(f"jaina flag NOT sent: rc={r.returncode} {(r.stdout or '')[:120]}", file=sys.stderr)
+
+
 def jaina_day_swaps(summaries):
     """One-day swaps from all-day events on Matt's calendar titled "Jaina pick: Gal" or
     "Jaina drop: Gal" (Aern 12/10: the Thursday template said Matt picks up while the
@@ -385,10 +455,16 @@ def main():
     dates = week_dates()
     cal = calendar_client()
     # gal_qgenda_sync.py keeps her QGenda shifts on this calendar, alongside hand-entered notes and days off.
-    gal_by, gal_notes = classify_gal(fetch_events(cal, CAL_GAL, dates))
+    gal_events = fetch_events(cal, CAL_GAL, dates)
+    gal_by, gal_notes = classify_gal(gal_events)
     matt_events = fetch_events(cal, CAL_MATT, dates)
     # Shifts come from the Work ICS; the primary has had none since the one-time 6/8 AutoSync.
-    matt_by, matt_notes = classify_matt(matt_events + fetch_work_shifts(dates))
+    # The board shows only GEN shifts, but every work meeting counts as busy for the school run.
+    work_all = fetch_ics(WORK_ICS_URL_FILE, "work", dates)
+    matt_by, matt_notes = classify_matt(matt_events + [e for e in work_all
+                                                       if (e.get("summary") or "").lower().startswith("gen")])
+    busy = {"Matt": busy_spans(matt_events + work_all), "Gal": busy_spans(gal_events)}
+    conflicts = []
     lunch, dinner, jaina, buy = school_lunch(dates), mealie_dinner(dates), jaina_overrides(), restock()
     # The Jaina row is a fixed weekly template, so it showed "Matt/Matt" on the 10/09
     # HISD PD day. An all-day "No school" event on Matt's calendar wins over it.
@@ -407,8 +483,14 @@ def main():
         g, m = gal_by.get(k, {}), matt_by.get(k, {})
         din, lun = dinner.get(dn, ""), lunch.get(dn, "")
         meal = (f"{din} \u00b7 L: {lun}" if din else f"L: {lun}") if lun else din
-        notes = " \u00b7 ".join((matt_notes.get(k, []) + gal_notes.get(k, []))[:2])[:60]
-        j_drop, j_pick = jaina_for(dn, k in no_school, jaina, jaina_day_swaps(swaps_by.get(k, [])))
+        notes = " \u00b7 ".join([n for n in matt_notes.get(k, []) + gal_notes.get(k, [])
+                                 if not JAINA_SWAP_RE.search(n)][:2])[:60]
+        sw = jaina_day_swaps(swaps_by.get(k, []))
+        j_drop, j_pick = jaina_for(dn, k in no_school, jaina, sw)
+        if k not in no_school and d >= date.today():
+            j_drop, f1 = resolve_run(j_drop, "drop" in sw, d, DROP_FREE, busy)
+            j_pick, f2 = resolve_run(j_pick, "pick" in sw, d, PICK_FREE, busy)
+            conflicts += [(k, s) for s, f in (("drop-off 7:00", f1), ("pickup 4:30-5:45", f2)) if f]
         days.append({
             "day": dn,
             "gal_am": g.get("am") or "", "gal_pm": g.get("pm") or "",
@@ -433,7 +515,10 @@ def main():
                   f"M:{(d['matt_am'] + '/' + d['matt_pm']).ljust(20)} "
                   f"J:{(d['jaina_drop'] + '/' + d['jaina_pick']).ljust(12)} meal='{d['meal']}' notes='{d['notes']}'")
         print("label:", merge_variables["week_label"], "| today:", merge_variables["today"])
+        print("jaina conflicts (would flag):", conflicts or "none")
         return 0
+
+    flag_conflicts(conflicts)
 
     status = post_json(TRMNL_URL, {"merge_variables": merge_variables}, 20)
     print(f"pushed to TRMNL: {status}")
